@@ -131,3 +131,22 @@ type PatternMatch struct {
 	Confidence string
 	Rationale  string
 }
+
+type GraphNode struct {
+	ID         string            `json:"id"`
+	Label      string            `json:"label"`
+	Type       string            `json:"type"`
+	Properties map[string]string `json:"properties,omitempty"`
+}
+
+type GraphEdge struct {
+	Source     string            `json:"source"`
+	Target     string            `json:"target"`
+	Type       string            `json:"type"`
+	Properties map[string]string `json:"properties,omitempty"`
+}
+
+type ArchitectureGraph struct {
+	Nodes []GraphNode `json:"nodes"`
+	Edges []GraphEdge `json:"edges"`
+}

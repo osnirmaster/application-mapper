@@ -31,6 +31,52 @@ func TestApplicationScannerDetectsCoreSignals(t *testing.T) {
 	assertContains(t, profile.Resources.MemoryLimits, "512Mi")
 }
 
+func TestManifestAndPropertyFilesAreUsedInAnalysis(t *testing.T) {
+	root := t.TempDir()
+
+	writeFile(t, filepath.Join(root, "pom.xml"), `
+<project>
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.kafka</groupId>
+      <artifactId>spring-kafka</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+    </dependency>
+  </dependencies>
+</project>
+`)
+	writeFile(t, filepath.Join(root, "application.properties"), `
+spring.application.name=orders-service
+server.port=8081
+spring.datasource.url=jdbc:postgresql://localhost:5432/orders
+spring.kafka.bootstrap-servers=broker:9092
+payments.base-url=https://payments.internal
+spring.profiles.active=prod
+`)
+
+	scanner := NewApplicationScanner()
+	profile := scanner.Scan(root)
+
+	assertContains(t, profile.BuildTools, "Maven")
+	assertContains(t, profile.Frameworks, "Spring Boot")
+	assertContains(t, profile.Databases, "PostgreSQL")
+	assertContains(t, profile.Messaging, "Kafka")
+	assertContains(t, profile.Metadata["manifest.maven.dependencies"], "org.springframework.boot:spring-boot-starter-web")
+	assertContains(t, profile.Metadata["config.application_names"], "orders-service")
+	assertContains(t, profile.Metadata["config.ports"], "8081")
+	assertContains(t, profile.Metadata["config.datasources"], "jdbc:postgresql://localhost:5432/orders")
+	assertContains(t, profile.Metadata["config.messaging_destinations"], "broker:9092")
+	assertContains(t, profile.Metadata["config.endpoints"], "https://payments.internal")
+	assertContains(t, profile.Metadata["config.profiles"], "prod")
+}
+
 func TestPatternDetectorSkipsRuleFiles(t *testing.T) {
 	root := t.TempDir()
 
@@ -66,6 +112,63 @@ func TestRenderPortfolioMermaid(t *testing.T) {
 	}
 	if !strings.Contains(graph, `orders -->|integration| payments`) {
 		t.Fatalf("expected integration edge in graph, got %s", graph)
+	}
+}
+
+func TestBuildArchitectureGraph(t *testing.T) {
+	report := PortfolioReport{
+		RootPath: "/tmp/portfolio",
+		Applications: []ApplicationProfile{
+			{
+				ApplicationName:     "orders",
+				RootPath:            "/tmp/portfolio/orders",
+				Languages:           []string{"Go"},
+				Frameworks:          []string{"Gin"},
+				Databases:           []string{"PostgreSQL"},
+				Messaging:           []string{"Kafka"},
+				CloudProviders:      []string{"AWS"},
+				DeploymentArtifacts: []string{"Kubernetes"},
+				Patterns:            []DetectedPattern{{Name: "CQRS", Confidence: "high"}},
+				Metadata:            map[string][]string{},
+			},
+			{
+				ApplicationName: "payments",
+				RootPath:        "/tmp/portfolio/payments",
+				Languages:       []string{"Java"},
+				Metadata:        map[string][]string{},
+			},
+		},
+		Edges: []ApplicationEdge{
+			{Source: "orders", Target: "payments", Relation: "integration", Evidence: "http://payments"},
+		},
+	}
+
+	graph := BuildArchitectureGraph(report)
+
+	assertGraphNode(t, graph.Nodes, "application:orders", "Application")
+	assertGraphNode(t, graph.Nodes, "database:postgresql", "Database")
+	assertGraphEdge(t, graph.Edges, "application:orders", "application:payments", "INTEGRATION")
+	assertGraphEdge(t, graph.Edges, "application:orders", "pattern:cqrs", "IMPLEMENTS_PATTERN")
+}
+
+func TestRenderArchitectureGraphCypher(t *testing.T) {
+	graph := ArchitectureGraph{
+		Nodes: []GraphNode{
+			{ID: "application:orders", Label: "orders", Type: "Application"},
+			{ID: "database:postgresql", Label: "PostgreSQL", Type: "Database"},
+		},
+		Edges: []GraphEdge{
+			{Source: "application:orders", Target: "database:postgresql", Type: "USES_DATABASE"},
+		},
+	}
+
+	cypher := RenderArchitectureGraphCypher(graph)
+
+	if !strings.Contains(cypher, "MERGE (n:APPLICATION") {
+		t.Fatalf("expected application node merge in cypher, got %s", cypher)
+	}
+	if !strings.Contains(cypher, "MERGE (a)-[:USES_DATABASE]->(b);") {
+		t.Fatalf("expected database edge in cypher, got %s", cypher)
 	}
 }
 
@@ -161,4 +264,24 @@ func assertContainsPattern(t *testing.T, items []DetectedPattern, expected strin
 		}
 	}
 	t.Fatalf("expected pattern %q in %v", expected, items)
+}
+
+func assertGraphNode(t *testing.T, nodes []GraphNode, id, nodeType string) {
+	t.Helper()
+	for _, node := range nodes {
+		if node.ID == id && node.Type == nodeType {
+			return
+		}
+	}
+	t.Fatalf("expected node %q of type %q in %v", id, nodeType, nodes)
+}
+
+func assertGraphEdge(t *testing.T, edges []GraphEdge, source, target, edgeType string) {
+	t.Helper()
+	for _, edge := range edges {
+		if edge.Source == source && edge.Target == target && edge.Type == edgeType {
+			return
+		}
+	}
+	t.Fatalf("expected edge %s -[%s]-> %s in %v", source, edgeType, target, edges)
 }

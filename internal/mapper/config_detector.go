@@ -86,4 +86,50 @@ func (d ConfigDetector) inspectFile(filePath string, profile *ApplicationProfile
 			profile.AddEvidence("integration", filePath, integration)
 		}
 	}
+
+	d.extractStructuredProperties(filePath, content, profile)
+}
+
+func (d ConfigDetector) extractStructuredProperties(filePath, content string, profile *ApplicationProfile) {
+	lines := strings.Split(content, "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") {
+			continue
+		}
+		separator := "="
+		if strings.Contains(line, ":") && (!strings.Contains(line, "=") || strings.Index(line, ":") < strings.Index(line, "=")) {
+			separator = ":"
+		}
+		if !strings.Contains(line, separator) {
+			continue
+		}
+		parts := strings.SplitN(line, separator, 2)
+		if len(parts) != 2 {
+			continue
+		}
+		key := strings.TrimSpace(parts[0])
+		value := strings.Trim(strings.TrimSpace(parts[1]), `"'`)
+		if key == "" || value == "" {
+			continue
+		}
+
+		addUniqueMetadata(profile, "config.keys", key)
+
+		lowerKey := strings.ToLower(key)
+		switch {
+		case strings.Contains(lowerKey, "application.name"):
+			addUniqueMetadata(profile, "config.application_names", value)
+		case strings.Contains(lowerKey, "server.port"), strings.Contains(lowerKey, "management.server.port"):
+			addUniqueMetadata(profile, "config.ports", value)
+		case strings.Contains(lowerKey, "datasource.url"), strings.Contains(lowerKey, "database.url"), strings.Contains(lowerKey, "mongodb.uri"), strings.Contains(lowerKey, "redis.url"):
+			addUniqueMetadata(profile, "config.datasources", value)
+		case strings.Contains(lowerKey, "bootstrap-servers"), strings.Contains(lowerKey, "broker"), strings.Contains(lowerKey, "queue"), strings.Contains(lowerKey, "topic"), strings.Contains(lowerKey, "subscription"):
+			addUniqueMetadata(profile, "config.messaging_destinations", value)
+		case strings.Contains(lowerKey, "endpoint"), strings.Contains(lowerKey, "base-url"), strings.Contains(lowerKey, "url"):
+			addUniqueMetadata(profile, "config.endpoints", value)
+		case strings.Contains(lowerKey, "profile"), strings.Contains(lowerKey, "environment"):
+			addUniqueMetadata(profile, "config.profiles", value)
+		}
+	}
 }
