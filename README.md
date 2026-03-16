@@ -54,6 +54,22 @@ Hoje o `InfraDetector` tambem extrai detalhes estruturados:
 - `Helm`: chart, versao, repositorio de imagem, tag e sinais como ingress/autoscaling
 - `Terraform`: providers, modules, resources, sources e alguns mapeamentos AWS para banco/mensageria
 
+## Estrutura do codigo
+
+Os principais arquivos Go do projeto estao organizados para separar CLI, modelo, orquestracao e detectores:
+
+- `cmd/application-mapper/main.go`: ponto de entrada do CLI. Le flags como `--portfolio`, `--output` e `--mermaid-output`, executa o scanner e escreve a saida JSON.
+- `internal/mapper/models.go`: define as estruturas principais do dominio, como `ApplicationProfile`, `PortfolioReport`, `Evidence`, `DetectedPattern` e `ResourceProfile`.
+- `internal/mapper/scanner.go`: orquestra a execucao dos detectores. O `ApplicationScanner` analisa um repositorio e o `PortfolioScanner` consolida varias aplicacoes e tenta inferir relacoes entre elas.
+- `internal/mapper/detector.go`: define a interface comum dos detectores.
+- `internal/mapper/fs.go`: contem o utilitario de varredura de arquivos, ignorando pastas como `.git`, `node_modules`, `build` e `target`.
+- `internal/mapper/manifest_detector.go`: detecta linguagem, ferramenta de build e dependencias principais a partir de arquivos como `go.mod`, `pom.xml`, `package.json` e similares.
+- `internal/mapper/config_detector.go`: procura sinais de bancos, mensageria, cloud e integracoes em arquivos de configuracao.
+- `internal/mapper/infra_detector.go`: analisa artefatos de infraestrutura como `Dockerfile`, `docker-compose`, Kubernetes, Helm e Terraform, incluindo CPU, memoria e servicos AWS.
+- `internal/mapper/pattern_detector.go`: aplica heuristicas para inferir padroes arquiteturais como `CQRS`, `Saga`, `Event-Driven` e `Microservices`.
+- `internal/mapper/graph.go`: gera uma visao em Mermaid a partir do `PortfolioReport`.
+- `internal/mapper/scanner_test.go`: contem testes de regressao com estruturas temporarias para validar a deteccao de stack, infraestrutura, padroes e grafo.
+
 ## Proximos passos recomendados
 
 1. Adicionar parse semantico por linguagem usando plugins dedicados.
